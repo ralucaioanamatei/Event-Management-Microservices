@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+
+venv/
+.venv/
+env/
+
+.env
+
+.DS_Store
+
+mongo_data/
+mysql_data/
+
+node_modules/
+dist/

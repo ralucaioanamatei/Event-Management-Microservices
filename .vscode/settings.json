@@ -1,0 +1,6 @@
+{
+    "python.analysis.extraPaths": [
+        "./idm_service/proto"
+    ],
+    "python-envs.pythonProjects": []
+}

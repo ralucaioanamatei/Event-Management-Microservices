@@ -1,0 +1,158 @@
+services:
+  db:
+    image: mysql:latest
+    container_name: mysql-pos
+    restart: always
+    env_file:
+      - .env
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./event_service/app/db/bazaDeDate.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: 
+      - app-network
+
+  event-service:
+    build:
+      context: ./event_service
+    container_name: event-service
+    ports:
+      - "8000:8000"
+    restart: on-failure
+    env_file:
+      - .env
+    environment: 
+      - DATABASE_URL=mysql+pymysql://${DB_USER}:${MYSQL_ROOT_PASSWORD}@db:3306/${MYSQL_DATABASE}
+      - IDM_HOST=idm-service
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      db:
+        condition: service_healthy
+      idm-service:
+        condition: service_started
+    networks: 
+      - app-network
+
+
+  mongo: 
+    image: mongo:latest
+    container_name: mongo-pos
+    restart: always
+    env_file:
+      - .env
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: 
+      - app-network
+
+
+  client_service:
+    build: 
+      context: ./client_service
+    container_name: client_service
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    environment:
+      - MONGO_URI=mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongo:27017
+      - EVENT_SERVICE_URL=http://event-service:8000/api/event-manager
+      - IDM_HOST=idm-service
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      - mongo
+      - event-service
+      - idm-service
+    volumes:
+      - ./client_service:/app
+      - ./proto:/app/proto
+    networks: 
+      - app-network
+
+
+  idm-db:
+    image: mysql:latest
+    container_name: idm-db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${IDM_DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${IDM_DB_NAME}
+    ports:
+      - "3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: 
+      - app-network
+
+
+  idm-service:
+    build:
+      context: ./idm_service 
+    container_name: idm-service
+    ports:
+      - "50051:50051"
+    env_file:
+      - .env
+    environment:
+      - IDM_DATABASE_URL=mysql+pymysql://${IDM_DB_USER}:${IDM_DB_ROOT_PASSWORD}@idm-db:3306/${IDM_DB_NAME}
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      idm-db:
+        condition: service_healthy
+    volumes:
+      - ./idm_service:/app
+    networks: 
+      - app-network
+
+  api-gateway:
+    build:
+      context: ./api_gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      - idm-service
+    networks:
+      - app-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend-react
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api-gateway
+      - event-service
+    networks:
+      - app-network
+      
+volumes:
+  mongo_data:
+
+networks:
+  app-network:
+    driver: bridge

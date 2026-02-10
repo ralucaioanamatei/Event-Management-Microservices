@@ -1,0 +1,8 @@
+grpcio
+grpcio-tools
+PyJWT
+sqlalchemy
+pymysql
+bcrypt
+python-dotenv
+cryptography
